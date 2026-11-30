@@ -1,0 +1,26 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0000": ["icon.png"]
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": "../aegis.exe.manifest"
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0409": {
+        "CompanyName": "Pongsakorn",
+        "FileDescription": "AEGIS Shield - Portable DNS Ad Blocker",
+        "FileVersion": "1.0.0.0",
+        "InternalName": "aegis",
+        "LegalCopyright": "Copyright (c) 2026 Pongsakorn",
+        "OriginalFilename": "aegis.exe",
+        "ProductName": "AEGIS Shield",
+        "ProductVersion": "1.0.0.0"
+      }
+    }
+  }
+}

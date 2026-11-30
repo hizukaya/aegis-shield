@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AEGIS Shield - ระบบป้องกันโฆษณาและความเป็นส่วนตัว</title>
+    <style>
+        :root {
+            --bg-primary: #0a0e17;
+            --bg-secondary: #111827;
+            --bg-card: rgba(17, 24, 39, 0.75);
+            --bg-card-hover: rgba(31, 41, 55, 0.85);
+            --border-color: rgba(255, 255, 255, 0.1);
+            --border-glow: rgba(99, 102, 241, 0.25);
+            --accent-primary: #6366f1;
+            --accent-gradient: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);
+            --accent-cyan: #06b6d4;
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --info: #3b82f6;
+            --radius-md: 12px;
+            --radius-lg: 16px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Prompt", Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-primary);
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.12) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(236, 72, 153, 0.08) 0px, transparent 50%);
+            color: var(--text-main);
+            min-height: 100vh;
+            padding: 24px;
+            line-height: 1.5;
+        }
+
+        .container {
+            max-width: 1280px;
+            margin: 0 auto;
+        }
+
+        /* Header Bar */
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 20px 28px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            backdrop-filter: blur(16px);
+            margin-bottom: 24px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+        }
+
+        .brand-section {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .brand-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            background: var(--accent-gradient);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 26px;
+            box-shadow: 0 4px 16px rgba(99, 102, 241, 0.4);
+        }
+
+        .brand-title {
+            font-size: 1.6em;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand-title span.grad {
+            background: var(--accent-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .badge-pro {
+            font-size: 0.45em;
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+            color: #000;
+            vertical-align: middle;
+            display: inline-block;
+        }
+
+        .badge-free {
+            font-size: 0.45em;
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-weight: 700;
+            background: #374151;
+            color: #9ca3af;
+        }
+
+        .brand-sub {
+            font-size: 0.85em;
+            color: var(--text-muted);
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 16px;
+            font-size: 0.9em;
+            font-weight: 600;
+            border-radius: 10px;
+            border: 1px solid transparent;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-decoration: none;
+        }
+
+        .btn-outline {
+            background: rgba(255, 255, 255, 0.05);
+            border-color: var(--border-color);
+            color: var(--text-main);
+        }
+
+        .btn-outline:hover {
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(255, 255, 255, 0.2);
+            transform: translateY(-1px);
+        }
+
+        .btn-primary {
+            background: var(--accent-gradient);
+            color: #fff;
+            box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);
+        }
+
+        .btn-primary:hover {
+            opacity: 0.95;
+            transform: translateY(-1px);
+        }
+
+        .btn-danger {
+            background: rgba(239, 68, 68, 0.15);
+            border-color: rgba(239, 68, 68, 0.3);
+            color: #fca5a5;
+        }
+
+        .btn-danger:hover {
+            background: rgba(239, 68, 68, 0.25);
+            color: #fff;
+        }
+
+        .status-pill {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            border-radius: 20px;
+            font-size: 0.85em;
+            font-weight: 600;
+            color: #6ee7b7;
+        }
+
+        .status-pill.paused {
+            background: rgba(245, 158, 11, 0.1);
+            border-color: rgba(245, 158, 11, 0.3);
+            color: #fde68a;
+        }
+
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #10b981;
+            box-shadow: 0 0 10px #10b981;
+            animation: pulseAnim 2s infinite;
+        }
+
+        .status-pill.paused .pulse-dot {
+            background: #f59e0b;
+            box-shadow: 0 0 10px #f59e0b;
+        }
+
+        @keyframes pulseAnim {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(0.85); }
+        }
+
+        /* Stats Cards */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 18px;
+            margin-bottom: 24px;
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 22px;
+            backdrop-filter: blur(12px);
+            transition: all 0.25s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .stat-card:hover {
+            border-color: var(--border-glow);
+            transform: translateY(-3px);
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
+        }
+
+        .stat-card::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 4px;
+            height: 100%;
+            background: var(--accent-primary);
+        }
+
+        .stat-card.blocked::after { background: var(--danger); }
+        .stat-card.rate::after { background: var(--accent-cyan); }
+        .stat-card.rules::after { background: var(--warning); }
+
+        .stat-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .stat-label {
+            font-size: 0.85em;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .stat-icon {
+            font-size: 1.3em;
+            opacity: 0.7;
+        }
+
+        .stat-value {
+            font-size: 2.2em;
+            font-weight: 800;
+            color: #fff;
+            letter-spacing: -0.5px;
+        }
+
+        .stat-footer {
+            margin-top: 6px;
+            font-size: 0.8em;
+            color: var(--text-muted);
+        }
+
+        /* Chart Section */
+        .chart-box {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 22px;
+            margin-bottom: 24px;
+            backdrop-filter: blur(12px);
+        }
+
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 18px;
+        }
+
+        .chart-title {
+            font-size: 1.1em;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .chart-legend {
+            display: flex;
+            gap: 16px;
+            font-size: 0.85em;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .legend-color {
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+        }
+
+        .chart-bars {
+            display: flex;
+            align-items: flex-end;
+            gap: 6px;
+            height: 130px;
+            padding-top: 10px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .bar-col {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            height: 100%;
+            position: relative;
+        }
+
+        .bar-seg {
+            width: 100%;
+            border-radius: 4px 4px 0 0;
+            transition: height 0.4s ease;
+            min-height: 2px;
+        }
+
+        .bar-seg.allowed {
+            background: rgba(99, 102, 241, 0.45);
+        }
+
+        .bar-seg.blocked {
+            background: #ef4444;
+            margin-bottom: 1px;
+        }
+
+        /* Tab Navigation */
+        .tab-bar {
+            display: flex;
+            gap: 8px;
+            border-bottom: 1px solid var(--border-color);
+            margin-bottom: 20px;
+            overflow-x: auto;
+        }
+
+        .tab-btn {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            padding: 12px 18px;
+            font-size: 0.95em;
+            font-weight: 600;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            white-space: nowrap;
+        }
+
+        .tab-btn:hover {
+            color: var(--text-main);
+        }
+
+        .tab-btn.active {
+            color: #818cf8;
+            border-bottom-color: #818cf8;
+        }
+
+        .tab-pane {
+            display: none;
+        }
+
+        .tab-pane.active {
+            display: block;
+        }
+
+        /* Tables & Lists */
+        .panel {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 22px;
+            backdrop-filter: blur(12px);
+        }
+
+        .filter-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+        }
+
+        .search-input {
+            background: rgba(0, 0, 0, 0.25);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 8px 14px;
+            color: #fff;
+            font-size: 0.9em;
+            outline: none;
+            min-width: 260px;
+            transition: border-color 0.2s;
+        }
+
+        .search-input:focus {
+            border-color: var(--accent-primary);
+        }
+
+        .filter-btn-group {
+            display: flex;
+            gap: 6px;
+        }
+
+        .filter-chip {
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 0.8em;
+            font-weight: 600;
+            border: 1px solid var(--border-color);
+            background: rgba(255, 255, 255, 0.03);
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .filter-chip.active {
+            background: rgba(99, 102, 241, 0.2);
+            border-color: rgba(99, 102, 241, 0.4);
+            color: #a5b4fc;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            max-height: 440px;
+            overflow-y: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.9em;
+        }
+
+        th {
+            padding: 10px 14px;
+            color: var(--text-muted);
+            font-weight: 600;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 0.8em;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            position: sticky;
+            top: 0;
+            background: #111827;
+            z-index: 2;
+        }
+
+        td {
+            padding: 12px 14px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            color: #d1d5db;
+        }
+
+        tr:hover td {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        .badge-status {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-size: 0.75em;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+
+        .badge-status.blocked {
+            background: rgba(239, 68, 68, 0.15);
+            color: #fca5a5;
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .badge-status.allowed {
+            background: rgba(16, 185, 129, 0.15);
+            color: #6ee7b7;
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+
+        .badge-status.cached {
+            background: rgba(6, 182, 212, 0.15);
+            color: #67e8f9;
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+
+        .btn-xs {
+            padding: 3px 8px;
+            font-size: 0.75em;
+            border-radius: 4px;
+            border: 1px solid var(--border-color);
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-muted);
+            cursor: pointer;
+            margin-right: 4px;
+            transition: all 0.2s;
+        }
+
+        .btn-xs:hover {
+            color: #fff;
+            border-color: #fff;
+        }
+
+        /* Rules Cards */
+        .rules-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        .rule-form {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 14px;
+        }
+
+        .rule-list {
+            max-height: 280px;
+            overflow-y: auto;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 8px;
+            background: rgba(0, 0, 0, 0.2);
+        }
+
+        .rule-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 0.9em;
+            margin-bottom: 4px;
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        .rule-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        /* Categories Grid */
+        .categories-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 16px;
+        }
+
+        .category-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            transition: all 0.2s;
+        }
+
+        .category-card:hover {
+            border-color: var(--border-glow);
+        }
+
+        .category-info h4 {
+            font-size: 1em;
+            margin-bottom: 4px;
+        }
+
+        .category-info p {
+            font-size: 0.8em;
+            color: var(--text-muted);
+        }
+
+        /* Switch Toggle */
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #374151;
+            transition: .3s;
+            border-radius: 24px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .3s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider {
+            background: #6366f1;
+        }
+
+        input:checked + .slider:before {
+            transform: translateX(20px);
+        }
+
+        /* Premium Box */
+        .premium-banner {
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(236, 72, 153, 0.15) 100%);
+            border: 1px solid rgba(99, 102, 241, 0.3);
+            border-radius: var(--radius-lg);
+            padding: 30px;
+            text-align: center;
+            margin-top: 10px;
+        }
+
+        .premium-banner h3 {
+            font-size: 1.6em;
+            margin-bottom: 10px;
+            background: var(--accent-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .key-input-wrap {
+            max-width: 520px;
+            margin: 20px auto 0;
+            display: flex;
+            gap: 8px;
+        }
+
+        /* Toast Alert */
+        .toast-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .toast {
+            background: #1f2937;
+            border: 1px solid var(--border-color);
+            color: #fff;
+            padding: 12px 18px;
+            border-radius: 8px;
+            font-size: 0.9em;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            animation: slideIn 0.3s ease;
+        }
+
+        .toast.success { border-color: #10b981; }
+        .toast.error { border-color: #ef4444; }
+
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(4px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 99;
+        }
+
+        .modal-content {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            width: 90%;
+            max-width: 480px;
+            padding: 24px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+        }
+
+        footer {
+            margin-top: 36px;
+            text-align: center;
+            font-size: 0.85em;
+            color: var(--text-muted);
+            border-top: 1px solid var(--border-color);
+            padding-top: 20px;
+        }
+
+        @media (max-width: 768px) {
+            body { padding: 12px; }
+            header { flex-direction: column; align-items: flex-start; gap: 16px; }
+            .rules-grid { grid-template-columns: 1fr; }
+            .key-input-wrap { flex-direction: column; }
+        }
+    </style>
+</head>
+<body>
+    <div class="toast-container" id="toastBox"></div>
+
+    <!-- Confirm Shutdown Modal -->
+    <div class="modal-overlay" id="shutdownModal">
+        <div class="modal-content">
+            <h3 style="font-size: 1.3em; margin-bottom: 8px;">🛑 ยืนยันการหยุดทำงานและคืนค่า DNS?</h3>
+            <p style="color: var(--text-muted); font-size: 0.9em; margin-bottom: 20px;">
+                ระบบจะคืนค่าการตั้งค่า DNS ของการ์ดแลนทั้งหมดกลับเป็นค่าเดิม (DHCP อัตโนมัติ หรือ Static เดิมของคุณ) และปิดโปรแกรมอย่างปลอดภัย อินเทอร์เน็ตจะใช้งานได้ตามปกติทันที
+            </p>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                <button class="btn btn-outline" onclick="closeShutdownModal()">ยกเลิก</button>
+                <button class="btn btn-danger" onclick="executeShutdown()">ยืนยัน หยุด & คืนค่า DNS</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <!-- Header -->
+        <header>
+            <div class="brand-section">
+                <div class="brand-icon">🛡️</div>
+                <div>
+                    <div class="brand-title">
+                        <span class="grad">AEGIS Shield</span>
+                        <span id="licenseBadge" class="badge-free">FREE TIER</span>
+                    </div>
+                    <div class="brand-sub">ระบบป้องกันโฆษณา ตัวติดตาม และความเป็นส่วนตัวระดับองค์กร</div>
+                </div>
+            </div>
+
+            <div class="header-actions">
+                <div class="status-pill" id="statusPill">
+                    <div class="pulse-dot"></div>
+                    <span id="statusText">กำลังปกป้องระบบ</span>
+                </div>
+                <button class="btn btn-outline" onclick="togglePauseProtection()" id="pauseBtn" title="พักการป้องกันชั่วคราว">
+                    ⏸️ พักการป้องกัน
+                </button>
+                <button class="btn btn-outline" onclick="flushCache()" title="ล้างประวัติ DNS ในหน่วยความจำ">
+                    🧹 ล้าง Cache
+                </button>
+                <button class="btn btn-danger" onclick="openShutdownModal()" title="หยุดโปรแกรมและคืนค่า DNS เดิม">
+                    🛑 ปิดระบบ & คืนค่า DNS
+                </button>
+            </div>
+        </header>
+
+        <!-- Stats Grid -->
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-header">
+                    <span class="stat-label">คำขอทั้งหมด (Queries)</span>
+                    <span class="stat-icon">🌐</span>
+                </div>
+                <div class="stat-value" id="valTotalQueries">0</div>
+                <div class="stat-footer">คำขอ DNS ทั้งหมดจากเครื่องนี้</div>
+            </div>
+
+            <div class="stat-card blocked">
+                <div class="stat-header">
+                    <span class="stat-label">บล็อกโฆษณาแล้ว (Blocked)</span>
+                    <span class="stat-icon">🚫</span>
+                </div>
+                <div class="stat-value" id="valBlockedQueries">0</div>
+                <div class="stat-footer">โฆษณา/ตัวติดตามที่ถูกสกัดกั้น</div>
+            </div>
+
+            <div class="stat-card rate">
+                <div class="stat-header">
+                    <span class="stat-label">อัตราการบล็อก (Block Rate)</span>
+                    <span class="stat-icon">📊</span>
+                </div>
+                <div class="stat-value" id="valBlockRate">0.0%</div>
+                <div class="stat-footer">ประหยัดแบนด์วิดท์อินเทอร์เน็ต</div>
+            </div>
+
+            <div class="stat-card rules">
+                <div class="stat-header">
+                    <span class="stat-label">กฎการบล็อก (Rules Active)</span>
+                    <span class="stat-icon">📜</span>
+                </div>
+                <div class="stat-value" id="valDomainCount">0</div>
+                <div class="stat-footer" id="valCacheHits">Cache ในเครื่อง: 0 รายการ</div>
+            </div>
+        </div>
+
+        <!-- Chart Box -->
+        <div class="chart-box">
+            <div class="chart-header">
+                <div class="chart-title">
+                    <span>📈 กิจกรรมเครือข่ายสด (Live DNS Activity)</span>
+                </div>
+                <div class="chart-legend">
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: rgba(99, 102, 241, 0.6);"></div>
+                        <span>เว็บปกติ (Allowed)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #ef4444;"></div>
+                        <span>บล็อกโฆษณา (Blocked)</span>
+                    </div>
+                </div>
+            </div>
+            <div class="chart-bars" id="chartBars">
+                <!-- Dynamically generated bars -->
+            </div>
+        </div>
+
+        <!-- Tab Bar -->
+        <div class="tab-bar">
+            <button class="tab-btn active" onclick="switchTab('tabLogs')">📋 ทราฟฟิกสด (Live Log)</button>
+            <button class="tab-btn" onclick="switchTab('tabRules')">⚙️ กฎส่วนตัว (Whitelist & Blacklist)</button>
+            <button class="tab-btn" onclick="switchTab('tabCategories')">🛡️ บล็อกรายหมวดหมู่ (Categories)</button>
+            <button class="tab-btn" onclick="switchTab('tabLicense')">🔑 License & สิทธิพิเศษ</button>
+        </div>
+
+        <!-- TAB 1: Live Logs -->
+        <div class="tab-pane active" id="tabLogs">
+            <div class="panel">
+                <div class="filter-row">
+                    <input type="text" class="search-input" id="logSearch" placeholder="🔍 ค้นหาชื่อโดเมน (เช่น doubleclick, google)..." oninput="filterLogs()">
+                    <div class="filter-btn-group">
+                        <button class="filter-chip active" id="chipAll" onclick="setFilter('ALL')">ทั้งหมด</button>
+                        <button class="filter-chip" id="chipBlocked" onclick="setFilter('BLOCKED')">🚫 บล็อกแล้ว</button>
+                        <button class="filter-chip" id="chipAllowed" onclick="setFilter('ALLOWED')">✅ อนุญาต</button>
+                    </div>
+                </div>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>เวลา</th>
+                                <th>โดเมนที่เรียก</th>
+                                <th>ประเภท</th>
+                                <th>สถานะ</th>
+                                <th>สาเหตุ / แหล่งข้อมูล</th>
+                                <th>เวลา (ms)</th>
+                                <th>จัดการด่วน</th>
+                            </tr>
+                        </thead>
+                        <tbody id="logsTableBody">
+                            <tr>
+                                <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 24px;">กำลังโหลดทราฟฟิกเครือข่าย...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: Custom Rules -->
+        <div class="tab-pane" id="tabRules">
+            <div class="rules-grid">
+                <!-- Whitelist -->
+                <div class="panel">
+                    <h3 style="margin-bottom: 6px; color: #6ee7b7;">✅ บัญชีขาว (Whitelist)</h3>
+                    <p style="color: var(--text-muted); font-size: 0.85em; margin-bottom: 14px;">อนุญาตโดเมนเหล่านี้เสมอ แม้ว่าจะตรงกับรายการบล็อก</p>
+                    <div class="rule-form">
+                        <input type="text" class="search-input" id="inputWhitelist" placeholder="เช่น safe-site.com" style="flex: 1;">
+                        <button class="btn btn-outline" onclick="addRule('whitelist')">+ เพิ่ม</button>
+                    </div>
+                    <div class="rule-list" id="whitelistBox">
+                        <div style="color: var(--text-muted); font-size: 0.85em; padding: 10px;">ยังไม่มีโดเมนในบัญชีขาว</div>
+                    </div>
+                </div>
+
+                <!-- Blacklist -->
+                <div class="panel">
+                    <h3 style="margin-bottom: 6px; color: #fca5a5;">🚫 บัญชีดำส่วนตัว (Blacklist)</h3>
+                    <p style="color: var(--text-muted); font-size: 0.85em; margin-bottom: 14px;">สั่งบล็อกโดเมนเพิ่มเติมที่คุณไม่ต้องการให้เข้าถึง</p>
+                    <div class="rule-form">
+                        <input type="text" class="search-input" id="inputBlacklist" placeholder="เช่น bad-ads.com" style="flex: 1;">
+                        <button class="btn btn-danger" onclick="addRule('blacklist')">+ บล็อก</button>
+                    </div>
+                    <div class="rule-list" id="blacklistBox">
+                        <div style="color: var(--text-muted); font-size: 0.85em; padding: 10px;">ยังไม่มีโดเมนในบัญชีดำ</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: Categories (Pro) -->
+        <div class="tab-pane" id="tabCategories">
+            <div class="panel">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                    <div>
+                        <h3 style="font-size: 1.2em;">🛡️ หมวดหมู่การกรองเนื้อหาขั้นสูง</h3>
+                        <p style="color: var(--text-muted); font-size: 0.85em;">เปิด-ปิดการบล็อกตามหมวดหมู่ความเสี่ยงเพื่อความปลอดภัยสูงสุด</p>
+                    </div>
+                    <span id="catProBadge" class="badge-free">PRO ONLY</span>
+                </div>
+
+                <div class="categories-grid">
+                    <div class="category-card">
+                        <div class="category-info">
+                            <h4>🎯 โฆษณาและตัวติดตาม (Ads & Trackers)</h4>
+                            <p>แบนเนอร์, ป๊อปอัป, และระบบสอดส่องพฤติกรรม</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" checked disabled>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="category-card">
+                        <div class="category-info">
+                            <h4>⚠️ เว็บมัลแวร์และฟิชชิ่ง (Malware & Scam)</h4>
+                            <p>ป้องกันเว็บหลอกลวง ขโมยรหัสผ่าน และไวรัส</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="catMalware" onchange="toggleCategory('malware')">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="category-card">
+                        <div class="category-info">
+                            <h4>🎰 เว็บไซต์การพนัน (Gambling)</h4>
+                            <p>บล็อกเว็บคาสิโน สล็อต แทงบอล และหวยออนไลน์</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="catGambling" onchange="toggleCategory('gambling')">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="category-card">
+                        <div class="category-info">
+                            <h4>🔞 เว็บไซต์สำหรับผู้ใหญ่ (Adult 18+)</h4>
+                            <p>ป้องกันเนื้อหาลามกอนาจารและเว็บไม่เหมาะสม</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="catAdult" onchange="toggleCategory('adult')">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="category-card">
+                        <div class="category-info">
+                            <h4>🕵️ ตัวติดตามระบบและสปายแวร์ (Telemetry)</h4>
+                            <p>บล็อกการส่งข้อมูลวิเคราะห์การใช้งานของ Windows/Apps</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="catTelemetry" onchange="toggleCategory('telemetry')">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="category-card">
+                        <div class="category-info">
+                            <h4>⛏️ สคริปต์ขุดเหรียญคริปโต (Crypto Miners)</h4>
+                            <p>ป้องกันเว็บไซต์แอบใช้ CPU เครื่องขุดเหรียญ</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="catCrypto" onchange="toggleCategory('crypto')">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: License & About -->
+        <div class="tab-pane" id="tabLicense">
+            <div class="panel">
+                <div class="premium-banner" id="bannerBox">
+                    <h3 id="bannerTitle">🚀 อัปเกรดเป็น AEGIS Shield Pro</h3>
+                    <p id="bannerDesc" style="color: #cbd5e1; max-width: 600px; margin: 0 auto 16px;">
+                        ปลดล็อกการบล็อกหมวดหมู่การพนัน เว็บผู้ใหญ่ 18+, กำหนด Whitelist/Blacklist ไม่จำกัด, และสิทธิ์การใช้งานตลอดชีพแบบไม่มีโฆษณา
+                    </p>
+
+                    <div class="key-input-wrap" id="keyActivationSection">
+                        <input type="text" class="search-input" id="inputLicenseKey" placeholder="กรอกรหัส License Key (เช่น AEGIS-PRO-PONGSAKORN-...)" style="flex: 1; text-align: center; font-family: monospace;">
+                        <button class="btn btn-primary" onclick="activateLicense()">🚀 เปิดใช้งานสิทธิ์ Pro</button>
+                    </div>
+
+                    <div id="licenseSuccessBadge" style="display: none; margin-top: 14px; font-weight: 700; color: #f59e0b; font-size: 1.1em;">
+                        🌟 ขอขอบคุณ! คุณคือผู้สนับสนุน AEGIS Shield Pro อย่างเป็นทางการ
+                    </div>
+                </div>
+
+                <div style="margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                    <div style="background: rgba(255, 255, 255, 0.02); border: 1px solid var(--border-color); border-radius: 12px; padding: 18px;">
+                        <h4 style="margin-bottom: 8px;">ℹ️ ข้อมูลระบบ (System Info)</h4>
+                        <p style="font-size: 0.85em; color: var(--text-muted); line-height: 1.8;">
+                            • สถาปัตยกรรม: Single Portable Executable (Go Pure Binary)<br>
+                            • พอร์ต DNS: 127.0.0.1:53 (UDP & TCP)<br>
+                            • อัปสตรีม DNS: Cloudflare (1.1.1.1) & Google (8.8.8.8)<br>
+                            • รันไทม์: <span id="valUptime">0 วินาที</span><br>
+                        </p>
+                    </div>
+                    <div style="background: rgba(255, 255, 255, 0.02); border: 1px solid var(--border-color); border-radius: 12px; padding: 18px;">
+                        <h4 style="margin-bottom: 8px;">🔒 ความเป็นส่วนตัว 100%</h4>
+                        <p style="font-size: 0.85em; color: var(--text-muted); line-height: 1.8;">
+                            • ไม่มีการส่งประวัติการเข้าชมเว็บออกนอกเครื่องเด็ดขาด<br>
+                            • ประมวลผลและกรองชื่อโดเมนทั้งหมดภายในหน่วยความจำเครื่องตัวเอง<br>
+                            • ปิดโปรแกรมแล้วระบบจะคืนค่าเครือข่ายเดิมให้อัตโนมัติ<br>
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer>
+            <p>AEGIS Shield v1.1 Pro | พัฒนาโดย Pongsakorn | ปลอดภัย • รวดเร็ว • พกพาง่ายใน USB</p>
+        </footer>
+    </div>
+
+    <script>
+        // State
+        let currentFilter = 'ALL';
+        let allLogs = [];
+        let chartHistory = [];
+        let isSystemPremium = false;
+
+        // Toast Helper
+        function showToast(msg, type = 'success') {
+            const box = document.getElementById('toastBox');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.innerHTML = (type === 'success' ? '✅ ' : '⚠️ ') + msg;
+            box.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // Tab Switching
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+            
+            event.currentTarget.classList.add('active');
+            document.getElementById(tabId).classList.add('active');
+
+            if (tabId === 'tabRules') {
+                loadRules();
+            }
+        }
+
+        // Fetch Stats
+        async function fetchStats() {
+            try {
+                const res = await fetch('/api/stats');
+                const data = await res.json();
+
+                document.getElementById('valTotalQueries').textContent = data.queries.toLocaleString();
+                document.getElementById('valBlockedQueries').textContent = data.blocked.toLocaleString();
+                document.getElementById('valBlockRate').textContent = data.block_rate + '%';
+                document.getElementById('valDomainCount').textContent = data.domains_count.toLocaleString();
+                document.getElementById('valCacheHits').textContent = `Cache ในเครื่อง: ${data.cache_size} รายการ`;
+
+                // Status & Pause
+                const statusPill = document.getElementById('statusPill');
+                const statusText = document.getElementById('statusText');
+                const pauseBtn = document.getElementById('pauseBtn');
+
+                if (data.is_paused) {
+                    statusPill.classList.add('paused');
+                    statusText.textContent = 'หยุดการป้องกันชั่วคราว';
+                    pauseBtn.textContent = '▶️ เริ่มการป้องกัน';
+                } else {
+                    statusPill.classList.remove('paused');
+                    statusText.textContent = 'กำลังปกป้องระบบ';
+                    pauseBtn.textContent = '⏸️ พักการป้องกัน';
+                }
+
+                // Premium Status
+                isSystemPremium = data.premium;
+                const badge = document.getElementById('licenseBadge');
+                const catBadge = document.getElementById('catProBadge');
+                if (data.premium) {
+                    badge.className = 'badge-pro';
+                    badge.textContent = '👑 PRO ACTIVE: ' + (data.license_owner || 'USER');
+                    catBadge.className = 'badge-pro';
+                    catBadge.textContent = 'UNLOCKED';
+                    
+                    document.getElementById('bannerTitle').textContent = '🌟 AEGIS Shield Pro เปิดใช้งานแล้ว!';
+                    document.getElementById('bannerDesc').textContent = `สิทธิ์การใช้งานตลอดชีพสำหรับคุณ ${data.license_owner}`;
+                    document.getElementById('keyActivationSection').style.display = 'none';
+                    document.getElementById('licenseSuccessBadge').style.display = 'block';
+                } else {
+                    badge.className = 'badge-free';
+                    badge.textContent = 'FREE TIER';
+                }
+
+                // Categories Checkboxes
+                if (data.categories) {
+                    document.getElementById('catMalware').checked = data.categories.malware;
+                    document.getElementById('catGambling').checked = data.categories.gambling;
+                    document.getElementById('catAdult').checked = data.categories.adult;
+                    document.getElementById('catTelemetry').checked = data.categories.telemetry;
+                    document.getElementById('catCrypto').checked = data.categories.crypto;
+                }
+
+                // Uptime format
+                const s = data.uptime_seconds;
+                const hrs = Math.floor(s / 3600);
+                const mins = Math.floor((s % 3600) / 60);
+                const secs = s % 60;
+                document.getElementById('valUptime').textContent = `${hrs} ชม. ${mins} นาที ${secs} วินาที`;
+
+                // Update Chart
+                updateChart(data.queries, data.blocked);
+
+            } catch (err) {
+                console.error("Error fetching stats:", err);
+            }
+        }
+
+        // Live Chart Update
+        let prevTotal = 0;
+        let prevBlocked = 0;
+        function updateChart(total, blocked) {
+            const deltaTotal = Math.max(0, total - prevTotal);
+            const deltaBlocked = Math.max(0, blocked - prevBlocked);
+            prevTotal = total;
+            prevBlocked = blocked;
+
+            chartHistory.push({ allowed: Math.max(0, deltaTotal - deltaBlocked), blocked: deltaBlocked });
+            if (chartHistory.length > 24) chartHistory.shift();
+
+            const chart = document.getElementById('chartBars');
+            chart.innerHTML = '';
+
+            let maxVal = 1;
+            chartHistory.forEach(h => {
+                const sum = h.allowed + h.blocked;
+                if (sum > maxVal) maxVal = sum;
+            });
+
+            chartHistory.forEach(h => {
+                const col = document.createElement('div');
+                col.className = 'bar-col';
+
+                const blockedH = (h.blocked / maxVal) * 100;
+                const allowedH = (h.allowed / maxVal) * 100;
+
+                if (h.blocked > 0) {
+                    const bSeg = document.createElement('div');
+                    bSeg.className = 'bar-seg blocked';
+                    bSeg.style.height = Math.max(4, blockedH) + '%';
+                    bSeg.title = `บล็อก: ${h.blocked}`;
+                    col.appendChild(bSeg);
+                }
+
+                if (h.allowed > 0 || (h.allowed === 0 && h.blocked === 0)) {
+                    const aSeg = document.createElement('div');
+                    aSeg.className = 'bar-seg allowed';
+                    aSeg.style.height = Math.max(2, allowedH) + '%';
+                    aSeg.title = `ผ่านปกติ: ${h.allowed}`;
+                    col.appendChild(aSeg);
+                }
+
+                chart.appendChild(col);
+            });
+        }
+
+        // Fetch Logs
+        async function fetchLogs() {
+            try {
+                const res = await fetch('/api/logs');
+                allLogs = await res.json();
+                renderLogsTable();
+            } catch (err) {
+                console.error("Error fetching logs:", err);
+            }
+        }
+
+        function setFilter(filter) {
+            currentFilter = filter;
+            document.getElementById('chipAll').classList.toggle('active', filter === 'ALL');
+            document.getElementById('chipBlocked').classList.toggle('active', filter === 'BLOCKED');
+            document.getElementById('chipAllowed').classList.toggle('active', filter === 'ALLOWED');
+            renderLogsTable();
+        }
+
+        function filterLogs() {
+            renderLogsTable();
+        }
+
+        function renderLogsTable() {
+            const query = (document.getElementById('logSearch').value || '').toLowerCase().trim();
+            const tbody = document.getElementById('logsTableBody');
+            
+            let filtered = allLogs;
+            if (currentFilter === 'BLOCKED') {
+                filtered = filtered.filter(l => l.status === 'BLOCKED');
+            } else if (currentFilter === 'ALLOWED') {
+                filtered = filtered.filter(l => l.status === 'ALLOWED' || l.status === 'CACHED');
+            }
+
+            if (query) {
+                filtered = filtered.filter(l => l.domain.toLowerCase().includes(query));
+            }
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 20px;">ไม่พบรายการทราฟฟิก</td></tr>`;
+                return;
+            }
+
+            let html = '';
+            filtered.slice(0, 50).forEach(item => {
+                let badgeClass = 'allowed';
+                let badgeText = 'ผ่านปกติ';
+                if (item.status === 'BLOCKED') {
+                    badgeClass = 'blocked';
+                    badgeText = 'บล็อกแล้ว';
+                } else if (item.status === 'CACHED') {
+                    badgeClass = 'cached';
+                    badgeText = 'แคช (ไวมาก)';
+                }
+
+                html += `
+                    <tr>
+                        <td style="color: var(--text-muted); font-size: 0.85em;">${item.time}</td>
+                        <td style="font-weight: 600; color: #fff;">${item.domain}</td>
+                        <td><span style="font-size: 0.8em; color: var(--text-muted);">${item.type}</span></td>
+                        <td><span class="badge-status ${badgeClass}">${badgeText}</span></td>
+                        <td style="font-size: 0.85em; color: var(--text-muted);">${item.reason || '-'}</td>
+                        <td style="font-size: 0.85em;">${item.duration_ms} ms</td>
+                        <td>
+                            <button class="btn-xs" onclick="quickRule('whitelist', '${item.domain}')" title="อนุญาตเสมอ">+ Whitelist</button>
+                            <button class="btn-xs" style="color: #fca5a5;" onclick="quickRule('blacklist', '${item.domain}')" title="สั่งบล็อก">+ Blacklist</button>
+                        </td>
+                    </tr>
+                `;
+            });
+            tbody.innerHTML = html;
+        }
+
+        // Rule Operations
+        async function loadRules() {
+            try {
+                const res = await fetch('/api/rules');
+                const data = await res.json();
+
+                const wlBox = document.getElementById('whitelistBox');
+                if (data.whitelist && data.whitelist.length > 0) {
+                    wlBox.innerHTML = data.whitelist.map(d => `
+                        <div class="rule-item">
+                            <span>${d}</span>
+                            <button class="btn-xs" onclick="removeRule('whitelist', '${d}')">ลบ</button>
+                        </div>
+                    `).join('');
+                } else {
+                    wlBox.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85em; padding: 10px;">ยังไม่มีโดเมนในบัญชีขาว</div>';
+                }
+
+                const blBox = document.getElementById('blacklistBox');
+                if (data.blacklist && data.blacklist.length > 0) {
+                    blBox.innerHTML = data.blacklist.map(d => `
+                        <div class="rule-item">
+                            <span>${d}</span>
+                            <button class="btn-xs" style="color: #fca5a5;" onclick="removeRule('blacklist', '${d}')">ลบ</button>
+                        </div>
+                    `).join('');
+                } else {
+                    blBox.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85em; padding: 10px;">ยังไม่มีโดเมนในบัญชีดำ</div>';
+                }
+            } catch (err) {
+                console.error("Error loading rules:", err);
+            }
+        }
+
+        async function addRule(listType) {
+            const inputId = listType === 'whitelist' ? 'inputWhitelist' : 'inputBlacklist';
+            const input = document.getElementById(inputId);
+            const domain = input.value.trim();
+            if (!domain) return;
+
+            const res = await fetch('/api/rules', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'add', list: listType, domain: domain })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(`เพิ่ม ${domain} ลงใน ${listType} แล้ว`);
+                input.value = '';
+                loadRules();
+            }
+        }
+
+        async function quickRule(listType, domain) {
+            const res = await fetch('/api/rules', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'add', list: listType, domain: domain })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(`เพิ่ม ${domain} ลงใน ${listType} เรียบร้อย`);
+            }
+        }
+
+        async function removeRule(listType, domain) {
+            const res = await fetch('/api/rules', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'remove', list: listType, domain: domain })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(`ลบ ${domain} เรียบร้อยแล้ว`);
+                loadRules();
+            }
+        }
+
+        // Category Toggle
+        async function toggleCategory(catName) {
+            if (!isSystemPremium) {
+                showToast("ฟีเจอร์นี้สำหรับผู้ใช้ Premium เท่านั้น กรุณาเปิดใช้งานสิทธิ์ Pro", "error");
+                document.getElementById('cat' + catName.charAt(0).toUpperCase() + catName.slice(1)).checked = false;
+                switchTab('tabLicense');
+                return;
+            }
+
+            const state = {
+                malware: document.getElementById('catMalware').checked,
+                gambling: document.getElementById('catGambling').checked,
+                adult: document.getElementById('catAdult').checked,
+                telemetry: document.getElementById('catTelemetry').checked,
+                crypto: document.getElementById('catCrypto').checked,
+            };
+
+            const res = await fetch('/api/categories', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(state)
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast("อัปเดตการตั้งค่าหมวดหมู่สำเร็จ");
+            }
+        }
+
+        // Pause Protection
+        async function togglePauseProtection() {
+            const pill = document.getElementById('statusPill');
+            const isCurrentlyPaused = pill.classList.contains('paused');
+            const action = isCurrentlyPaused ? 'resume' : 'pause';
+
+            const res = await fetch('/api/pause', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: action, minutes: 10 })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(action === 'pause' ? 'พักการป้องกัน 10 นาที' : 'กลับมาเปิดการป้องกันแล้ว');
+                fetchStats();
+            }
+        }
+
+        // Flush Cache
+        async function flushCache() {
+            const res = await fetch('/api/flush', { method: 'POST' });
+            const data = await res.json();
+            if (data.success) {
+                showToast("ล้าง DNS Cache ในหน่วยความจำเรียบร้อย");
+                fetchStats();
+            }
+        }
+
+        // Activate License
+        async function activateLicense() {
+            const key = document.getElementById('inputLicenseKey').value.trim();
+            if (!key) {
+                showToast("กรุณากรอกรหัส License Key", "error");
+                return;
+            }
+
+            const res = await fetch('/api/activate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ key: key })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(data.message, "success");
+                fetchStats();
+            } else {
+                showToast(data.message, "error");
+            }
+        }
+
+        // Shutdown Modals
+        function openShutdownModal() {
+            document.getElementById('shutdownModal').style.display = 'flex';
+        }
+
+        function closeShutdownModal() {
+            document.getElementById('shutdownModal').style.display = 'none';
+        }
+
+        async function executeShutdown() {
+            closeShutdownModal();
+            showToast("กำลังคืนค่า DNS และปิดโปรแกรม...", "success");
+            try {
+                await fetch('/api/shutdown', { method: 'POST' });
+            } catch (e) {}
+
+            setTimeout(() => {
+                document.body.innerHTML = `
+                    <div style="display: flex; height: 100vh; align-items: center; justify-content: center; text-align: center;">
+                        <div style="background: #111827; border: 1px solid rgba(255,255,255,0.1); padding: 40px; border-radius: 16px; max-width: 500px;">
+                            <h2 style="font-size: 2em; margin-bottom: 12px; color: #10b981;">✅ คืนค่าระบบเรียบร้อยแล้ว</h2>
+                            <p style="color: #9ca3af; line-height: 1.6; margin-bottom: 24px;">
+                                ระบบได้คืนค่า DNS เดิมของการ์ดแลนทั้งหมดเสร็จสมบูรณ์ และโปรแกรม AEGIS Shield ได้หยุดการทำงานแล้วอย่างปลอดภัย
+                            </p>
+                            <p style="color: #6366f1; font-weight: 600;">คุณสามารถปิดหน้าต่างเบราว์เซอร์นี้ได้เลยครับ</p>
+                        </div>
+                    </div>
+                `;
+            }, 800);
+        }
+
+        // Polling Timers
+        fetchStats();
+        fetchLogs();
+        setInterval(fetchStats, 2000);
+        setInterval(fetchLogs, 3000);
+    </script>
+</body>
+</html>

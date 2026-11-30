@@ -1,0 +1,1122 @@
+package main
+
+import (
+	"bufio"
+	"crypto/rand"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/miekg/dns"
+)
+
+//go:embed dashboard.html
+var dashboardHTML string
+
+const (
+	LICENSE_SECRET = "AEGIS_PONGSAKORN_SECRET_2026_V1"
+	BACKUP_FILE    = "dns_backup.json"
+	LICENSE_FILE   = "license.key"
+	CUSTOM_WL_FILE = "data/whitelist.txt"
+	CUSTOM_BL_FILE = "data/blacklist.txt"
+)
+
+// ==================== GLOBAL STATE ====================
+
+type DNSBackupRecord struct {
+	InterfaceIndex int      `json:"index"`
+	InterfaceName  string   `json:"name"`
+	IsDHCP         bool     `json:"is_dhcp"`
+	OriginalDNS    []string `json:"original_dns"`
+}
+
+type QueryLog struct {
+	Time       string `json:"time"`
+	Domain     string `json:"domain"`
+	QType      string `json:"type"`
+	Status     string `json:"status"` // "BLOCKED", "ALLOWED", "CACHED"
+	DurationMs int64  `json:"duration_ms"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+type CacheItem struct {
+	Msg       *dns.Msg
+	ExpiresAt time.Time
+}
+
+type CategoryState struct {
+	Malware   bool `json:"malware"`
+	Gambling  bool `json:"gambling"`
+	Adult     bool `json:"adult"`
+	Telemetry bool `json:"telemetry"`
+	Crypto    bool `json:"crypto"`
+}
+
+var (
+	// Statistics
+	totalQueries   atomic.Uint64
+	blockedQueries atomic.Uint64
+	cachedQueries  atomic.Uint64
+	startTime      = time.Now()
+
+	// Protection State
+	isProtectionPaused atomic.Bool
+	pauseMutex         sync.Mutex
+	pauseUntilTime     time.Time
+
+	// License State
+	licenseMutex sync.RWMutex
+	isPremium    = false
+	licenseOwner = ""
+	licenseKey   = ""
+
+	// Domain Rules
+	rulesMutex      sync.RWMutex
+	blockedDomains  = make(map[string]bool)
+	customBlacklist = make(map[string]bool)
+	customWhitelist = make(map[string]bool)
+
+	// Category Filtering
+	categoryMutex sync.RWMutex
+	categories    = CategoryState{
+		Malware:   true,
+		Gambling:  false,
+		Adult:     false,
+		Telemetry: true,
+		Crypto:    true,
+	}
+
+	// In-memory DNS Cache
+	cacheMutex sync.RWMutex
+	dnsCache   = make(map[string]*CacheItem)
+
+	// In-memory Query Logs (ring buffer of last 80 queries)
+	logMutex  sync.RWMutex
+	queryLogs = make([]QueryLog, 0, 80)
+
+	// Network backup
+	networkMutex sync.Mutex
+	savedBackups []DNSBackupRecord
+
+	// Upstream DNS servers
+	upstreamDNS = []string{"1.1.1.1:53", "1.0.0.1:53", "8.8.8.8:53"}
+	dnsClient   = &dns.Client{
+		Timeout: 2 * time.Second,
+	}
+)
+
+// ==================== LOGGING UTILITY ====================
+
+func addQueryLog(domain, qtype, status, reason string, durMs int64) {
+	logMutex.Lock()
+	defer logMutex.Unlock()
+
+	item := QueryLog{
+		Time:       time.Now().Format("15:04:05"),
+		Domain:     domain,
+		QType:      qtype,
+		Status:     status,
+		DurationMs: durMs,
+		Reason:     reason,
+	}
+
+	if len(queryLogs) >= 80 {
+		queryLogs = queryLogs[1:]
+	}
+	queryLogs = append(queryLogs, item)
+}
+
+// ==================== LICENSE SYSTEM ====================
+
+// GenerateLicenseKey creates a cryptographic license token
+func GenerateLicenseKey(customerName string) string {
+	safeName := strings.ToUpper(strings.TrimSpace(customerName))
+	safeName = strings.Map(func(r rune) rune {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return -1
+	}, safeName)
+	if len(safeName) == 0 {
+		safeName = "USER"
+	}
+	if len(safeName) > 12 {
+		safeName = safeName[:12]
+	}
+
+	// 4 bytes random salt
+	saltBytes := make([]byte, 4)
+	rand.Read(saltBytes)
+	salt := strings.ToUpper(hex.EncodeToString(saltBytes))
+
+	payload := fmt.Sprintf("AEGIS-PRO-%s-%s", safeName, salt)
+	hasher := sha256.New()
+	hasher.Write([]byte(payload + ":" + LICENSE_SECRET))
+	fullHash := strings.ToUpper(hex.EncodeToString(hasher.Sum(nil)))
+	sig := fullHash[:12] // 12-char signature
+
+	return fmt.Sprintf("%s-%s", payload, sig)
+}
+
+// VerifyLicenseKey checks key authenticity
+func VerifyLicenseKey(key string) (bool, string) {
+	key = strings.ToUpper(strings.TrimSpace(key))
+	parts := strings.Split(key, "-")
+	if len(parts) != 5 || parts[0] != "AEGIS" || parts[1] != "PRO" {
+		return false, ""
+	}
+
+	customer := parts[2]
+	salt := parts[3]
+	givenSig := parts[4]
+
+	payload := fmt.Sprintf("AEGIS-PRO-%s-%s", customer, salt)
+	hasher := sha256.New()
+	hasher.Write([]byte(payload + ":" + LICENSE_SECRET))
+	fullHash := strings.ToUpper(hex.EncodeToString(hasher.Sum(nil)))
+	expectedSig := fullHash[:12]
+
+	if givenSig == expectedSig {
+		return true, customer
+	}
+	return false, ""
+}
+
+func loadLicense() {
+	licenseMutex.Lock()
+	defer licenseMutex.Unlock()
+
+	data, err := os.ReadFile(LICENSE_FILE)
+	if err != nil {
+		isPremium = false
+		licenseOwner = ""
+		licenseKey = ""
+		return
+	}
+
+	rawKey := strings.TrimSpace(string(data))
+	valid, owner := VerifyLicenseKey(rawKey)
+	if valid {
+		isPremium = true
+		licenseOwner = owner
+		licenseKey = rawKey
+		log.Printf("🌟 License Premium Active: Owner = %s\n", owner)
+	} else {
+		isPremium = false
+		licenseOwner = ""
+		licenseKey = ""
+		log.Println("⚠️ License key in file is invalid.")
+	}
+}
+
+// ==================== LIST & RULE MANAGEMENT ====================
+
+func loadBlocklist(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		log.Println("⚠️ ไม่พบไฟล์ blocklist หลัก:", err)
+		return
+	}
+	defer f.Close()
+
+	rulesMutex.Lock()
+	defer rulesMutex.Unlock()
+
+	scanner := bufio.NewScanner(f)
+	count := 0
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		domain := ""
+		if len(fields) >= 2 && (fields[0] == "0.0.0.0" || fields[0] == "127.0.0.1") {
+			domain = fields[1]
+		} else if len(fields) == 1 && !strings.Contains(fields[0], " ") {
+			domain = fields[0]
+		}
+
+		domain = strings.ToLower(strings.TrimSuffix(domain, "."))
+		if domain != "" && domain != "localhost" && domain != "broadcasthost" && domain != "local" && !strings.Contains(domain, "::") {
+			blockedDomains[domain] = true
+			count++
+		}
+	}
+	log.Printf("✅ โหลด Blocklist สำเร็จ: %d โดเมน\n", count)
+}
+
+func loadCustomRules() {
+	rulesMutex.Lock()
+	defer rulesMutex.Unlock()
+
+	// Whitelist
+	if f, err := os.Open(CUSTOM_WL_FILE); err == nil {
+		s := bufio.NewScanner(f)
+		for s.Scan() {
+			d := strings.ToLower(strings.TrimSpace(s.Text()))
+			if d != "" && !strings.HasPrefix(d, "#") {
+				customWhitelist[d] = true
+			}
+		}
+		f.Close()
+	}
+
+	// Blacklist
+	if f, err := os.Open(CUSTOM_BL_FILE); err == nil {
+		s := bufio.NewScanner(f)
+		for s.Scan() {
+			d := strings.ToLower(strings.TrimSpace(s.Text()))
+			if d != "" && !strings.HasPrefix(d, "#") {
+				customBlacklist[d] = true
+			}
+		}
+		f.Close()
+	}
+}
+
+func saveCustomRules() {
+	rulesMutex.RLock()
+	defer rulesMutex.RUnlock()
+
+	os.MkdirAll("data", 0755)
+
+	// Save Whitelist
+	if f, err := os.Create(CUSTOM_WL_FILE); err == nil {
+		for d := range customWhitelist {
+			f.WriteString(d + "\n")
+		}
+		f.Close()
+	}
+
+	// Save Blacklist
+	if f, err := os.Create(CUSTOM_BL_FILE); err == nil {
+		for d := range customBlacklist {
+			f.WriteString(d + "\n")
+		}
+		f.Close()
+	}
+}
+
+// Category heuristics for Pro features
+func matchesCategory(domain string) (bool, string) {
+	categoryMutex.RLock()
+	defer categoryMutex.RUnlock()
+
+	// Gambling
+	if categories.Gambling {
+		gamblingKeywords := []string{"bet", "casino", "slot", "baccarat", "ufabet", "sbobet", "w88", "fun88", "poker", "lotto"}
+		for _, kw := range gamblingKeywords {
+			if strings.Contains(domain, kw) {
+				return true, "การพนัน (Gambling)"
+			}
+		}
+	}
+
+	// Adult
+	if categories.Adult {
+		adultKeywords := []string{"porn", "xxx", "xvideos", "xnxx", "pornhub", "onlyfans", "sex", "erotic"}
+		for _, kw := range adultKeywords {
+			if strings.Contains(domain, kw) {
+				return true, "เนื้อหาผู้ใหญ่ (Adult 18+)"
+			}
+		}
+	}
+
+	// Telemetry
+	if categories.Telemetry {
+		telemetryKeywords := []string{"telemetry", "vortex.data.microsoft.com", "browser.pipe.aria.microsoft.com", "diagnostics", "crashlytics"}
+		for _, kw := range telemetryKeywords {
+			if strings.Contains(domain, kw) {
+				return true, "ตัวติดตามระบบ (Telemetry)"
+			}
+		}
+	}
+
+	// Crypto Miners
+	if categories.Crypto {
+		cryptoKeywords := []string{"coinhive", "coin-hive", "cryptoloot", "minr", "coinimp", "jsecoin"}
+		for _, kw := range cryptoKeywords {
+			if strings.Contains(domain, kw) {
+				return true, "สคริปต์ขุดเหรียญ (Crypto Miner)"
+			}
+		}
+	}
+
+	return false, ""
+}
+
+// Check if domain is blocked
+func checkBlocked(name string) (bool, string) {
+	// If protection is paused
+	if isProtectionPaused.Load() {
+		pauseMutex.Lock()
+		if time.Now().After(pauseUntilTime) {
+			isProtectionPaused.Store(false)
+		} else {
+			pauseMutex.Unlock()
+			return false, ""
+		}
+		pauseMutex.Unlock()
+	}
+
+	n := strings.ToLower(strings.TrimSuffix(name, "."))
+
+	rulesMutex.RLock()
+	defer rulesMutex.RUnlock()
+
+	// 1. Whitelist has top priority (always allow)
+	temp := n
+	for {
+		if customWhitelist[temp] {
+			return false, ""
+		}
+		idx := strings.Index(temp, ".")
+		if idx < 0 {
+			break
+		}
+		temp = temp[idx+1:]
+	}
+
+	// 2. Custom Blacklist has second priority
+	temp = n
+	for {
+		if customBlacklist[temp] {
+			return true, "บัญชีดำส่วนตัว (Custom Blacklist)"
+		}
+		idx := strings.Index(temp, ".")
+		if idx < 0 {
+			break
+		}
+		temp = temp[idx+1:]
+	}
+
+	// 3. Category matching (Pro tier)
+	if isPremium {
+		if matched, reason := matchesCategory(n); matched {
+			return true, reason
+		}
+	}
+
+	// 4. StevenBlack hosts list
+	temp = n
+	for {
+		if blockedDomains[temp] {
+			return true, "โฆษณา/ตัวติดตาม (StevenBlack Hosts)"
+		}
+		idx := strings.Index(temp, ".")
+		if idx < 0 {
+			break
+		}
+		temp = temp[idx+1:]
+	}
+
+	return false, ""
+}
+
+// ==================== DNS CACHE ====================
+
+func getFromCache(key string) *dns.Msg {
+	cacheMutex.RLock()
+	defer cacheMutex.RUnlock()
+
+	item, exists := dnsCache[key]
+	if !exists {
+		return nil
+	}
+	if time.Now().After(item.ExpiresAt) {
+		return nil
+	}
+	// Return a copy with matching ID
+	resp := item.Msg.Copy()
+	return resp
+}
+
+func storeInCache(key string, msg *dns.Msg) {
+	if msg == nil || len(msg.Answer) == 0 {
+		return
+	}
+	// Find minimum TTL in answers
+	minTTL := uint32(300)
+	for _, ans := range msg.Answer {
+		if ans.Header().Ttl < minTTL && ans.Header().Ttl > 5 {
+			minTTL = ans.Header().Ttl
+		}
+	}
+	if minTTL > 3600 {
+		minTTL = 3600 // Cap at 1 hour
+	}
+
+	cacheMutex.Lock()
+	defer cacheMutex.Unlock()
+
+	// Prevent unlimited memory growth
+	if len(dnsCache) > 5000 {
+		dnsCache = make(map[string]*CacheItem)
+	}
+
+	dnsCache[key] = &CacheItem{
+		Msg:       msg.Copy(),
+		ExpiresAt: time.Now().Add(time.Duration(minTTL) * time.Second),
+	}
+}
+
+func flushDNSCache() {
+	cacheMutex.Lock()
+	dnsCache = make(map[string]*CacheItem)
+	cacheMutex.Unlock()
+
+	// Also flush Windows OS DNS cache
+	exec.Command("powershell", "-NoProfile", "-Command", "Clear-DnsClientCache").Run()
+	log.Println("🧹 DNS Cache flushed successfully.")
+}
+
+// ==================== DNS QUERY HANDLER ====================
+
+func handleDNS(w dns.ResponseWriter, r *dns.Msg) {
+	start := time.Now()
+	totalQueries.Add(1)
+
+	if len(r.Question) == 0 {
+		dns.HandleFailed(w, r)
+		return
+	}
+
+	q := r.Question[0]
+	qName := strings.ToLower(strings.TrimSuffix(q.Name, "."))
+	qTypeStr := dns.TypeToString[q.Qtype]
+
+	// 1. Check if blocked
+	if blocked, reason := checkBlocked(qName); blocked {
+		blockedQueries.Add(1)
+		m := new(dns.Msg)
+		m.SetReply(r)
+		m.Authoritative = true
+		m.RecursionAvailable = true
+
+		switch q.Qtype {
+		case dns.TypeA:
+			m.Answer = append(m.Answer, &dns.A{
+				Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+				A:   net.IPv4zero,
+			})
+		case dns.TypeAAAA:
+			m.Answer = append(m.Answer, &dns.AAAA{
+				Hdr:  dns.RR_Header{Name: q.Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60},
+				AAAA: net.IPv6zero,
+			})
+		default:
+			// Return NODATA (NOERROR with 0 answer records) for HTTPS/SVCB/TXT etc.
+		}
+
+		w.WriteMsg(m)
+		dur := time.Since(start).Milliseconds()
+		addQueryLog(qName, qTypeStr, "BLOCKED", reason, dur)
+		return
+	}
+
+	// 2. Check in-memory DNS Cache
+	cacheKey := fmt.Sprintf("%s:%d", qName, q.Qtype)
+	if cached := getFromCache(cacheKey); cached != nil {
+		cachedQueries.Add(1)
+		cached.Id = r.Id // Use current query ID
+		w.WriteMsg(cached)
+		dur := time.Since(start).Milliseconds()
+		addQueryLog(qName, qTypeStr, "CACHED", "Smart In-Memory Cache", dur)
+		return
+	}
+
+	// 3. Forward to Upstream DNS (Cloudflare / Google)
+	var resp *dns.Msg
+	var err error
+	for _, server := range upstreamDNS {
+		resp, _, err = dnsClient.Exchange(r, server)
+		if err == nil && resp != nil {
+			break
+		}
+	}
+
+	if err != nil || resp == nil {
+		dns.HandleFailed(w, r)
+		return
+	}
+
+	// Cache non-error answers
+	if resp.Rcode == dns.RcodeSuccess && len(resp.Answer) > 0 {
+		storeInCache(cacheKey, resp)
+	}
+
+	w.WriteMsg(resp)
+	dur := time.Since(start).Milliseconds()
+	addQueryLog(qName, qTypeStr, "ALLOWED", "Upstream DNS", dur)
+}
+
+// ==================== M2: BULLETPROOF NETWORK CONTROLLER ====================
+
+func isAdmin() bool {
+	_, err := os.Open("\\\\.\\PHYSICALDRIVE0")
+	return err == nil
+}
+
+func runPowerShell(command string) (string, error) {
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func backupAndSetDNS() error {
+	networkMutex.Lock()
+	defer networkMutex.Unlock()
+
+	log.Println("🔍 กำลังตรวจสอบและสำรองค่า DNS ของการ์ดแลน...")
+
+	// 1. Get active network adapters that are connected (Status == 'Up')
+	psDetectCmd := `Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | ForEach-Object {
+		$idx = $_.InterfaceIndex
+		$name = $_.Name
+		$dns = Get-DnsClientServerAddress -InterfaceIndex $idx -AddressFamily IPv4
+		$addrs = if ($dns.ServerAddresses) { $dns.ServerAddresses -join ',' } else { '' }
+		$ipConf = Get-NetIPConfiguration -InterfaceIndex $idx -ErrorAction SilentlyContinue
+		$isDhcp = 'true'
+		if ($ipConf -and $ipConf.DnsServer) {
+			if ($ipConf.DnsServer.Provisioning -eq 1 -or $ipConf.DnsServer.Provisioning -eq 'Static') {
+				$isDhcp = 'false'
+			}
+		}
+		"$idx|$name|$isDhcp|$addrs"
+	}`
+
+	out, err := runPowerShell(psDetectCmd)
+	if err != nil {
+		return fmt.Errorf("PowerShell error detecting network adapters: %v\n%s", err, out)
+	}
+
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	var records []DNSBackupRecord
+
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "|", 4)
+		if len(parts) < 3 {
+			continue
+		}
+
+		var idx int
+		fmt.Sscanf(parts[0], "%d", &idx)
+		if idx <= 0 {
+			continue
+		}
+
+		name := parts[1]
+		isDhcp := parts[2] == "true"
+		var originalDNS []string
+		if len(parts) >= 4 && strings.TrimSpace(parts[3]) != "" {
+			originalDNS = strings.Split(strings.TrimSpace(parts[3]), ",")
+		}
+
+		records = append(records, DNSBackupRecord{
+			InterfaceIndex: idx,
+			InterfaceName:  name,
+			IsDHCP:         isDhcp,
+			OriginalDNS:    originalDNS,
+		})
+	}
+
+	if len(records) == 0 {
+		log.Println("⚠️ ไม่พบการ์ดแลนที่เชื่อมต่ออินเทอร์เน็ต (Status = Up)")
+		return nil
+	}
+
+	savedBackups = records
+
+	// Save to backup file on disk for crash recovery
+	backupJSON, _ := json.MarshalIndent(records, "", "  ")
+	os.WriteFile(BACKUP_FILE, backupJSON, 0644)
+
+	// Set DNS to 127.0.0.1 on all active interfaces
+	for _, rec := range records {
+		setCmd := fmt.Sprintf(`Set-DnsClientServerAddress -InterfaceIndex %d -ServerAddresses @("127.0.0.1", "1.1.1.1")`, rec.InterfaceIndex)
+		if _, err := runPowerShell(setCmd); err != nil {
+			log.Printf("⚠️ ตั้งค่า DNS ไม่สำเร็จสำหรับ [%s] (Index %d): %v\n", rec.InterfaceName, rec.InterfaceIndex, err)
+		} else {
+			log.Printf("✅ ตั้งค่า DNS เป็น 127.0.0.1 สำเร็จ: [%s]\n", rec.InterfaceName)
+		}
+	}
+
+	// Flush Windows DNS Client cache so changes take effect immediately
+	runPowerShell("Clear-DnsClientCache")
+	return nil
+}
+
+func restoreDNS() {
+	networkMutex.Lock()
+	defer networkMutex.Unlock()
+
+	log.Println("🔄 กำลังคืนค่า DNS เดิมของระบบ...")
+
+	// If no in-memory records, try reading from backup file
+	records := savedBackups
+	if len(records) == 0 {
+		if data, err := os.ReadFile(BACKUP_FILE); err == nil {
+			json.Unmarshal(data, &records)
+		}
+	}
+
+	if len(records) > 0 {
+		for _, rec := range records {
+			if rec.IsDHCP || len(rec.OriginalDNS) == 0 {
+				resetCmd := fmt.Sprintf(`Set-DnsClientServerAddress -InterfaceIndex %d -ResetServerAddresses`, rec.InterfaceIndex)
+				runPowerShell(resetCmd)
+				log.Printf("✅ คืนค่า DNS เป็น DHCP (อัตโนมัติ) สำเร็จ: [%s]\n", rec.InterfaceName)
+			} else {
+				psArray := `@("` + strings.Join(rec.OriginalDNS, `", "`) + `")`
+				setCmd := fmt.Sprintf(`Set-DnsClientServerAddress -InterfaceIndex %d -ServerAddresses %s`, rec.InterfaceIndex, psArray)
+				runPowerShell(setCmd)
+				log.Printf("✅ คืนค่า DNS Static เดิม %v สำเร็จ: [%s]\n", rec.OriginalDNS, rec.InterfaceName)
+			}
+		}
+	} else {
+		// Fallback: Reset all active adapters to DHCP
+		log.Println("ℹ️ คืนค่า DNS ด้วยการรีเซ็ตการ์ดแลนทั้งหมดเป็น DHCP")
+		runPowerShell(`Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.InterfaceIndex -ResetServerAddresses }`)
+	}
+
+	runPowerShell("Clear-DnsClientCache")
+	os.Remove(BACKUP_FILE)
+	log.Println("🎉 คืนค่า DNS ทั้งหมดเรียบร้อยแล้ว!")
+}
+
+func openBrowser(url string) {
+	var cmd string
+	var args []string
+	switch runtime.GOOS {
+	case "windows":
+		cmd = "cmd"
+		args = []string{"/c", "start", url}
+	case "darwin":
+		cmd = "open"
+		args = []string{url}
+	default:
+		cmd = "xdg-open"
+		args = []string{url}
+	}
+	exec.Command(cmd, args...).Start()
+}
+
+// ==================== REST API & WEB CONTROLLER ====================
+
+func setupWebRoutes() http.Handler {
+	mux := http.NewServeMux()
+
+	// 1. Dashboard UI
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(dashboardHTML))
+	})
+
+	// 2. Real-time Stats API
+	mux.HandleFunc("/api/stats", func(w http.ResponseWriter, r *http.Request) {
+		rulesMutex.RLock()
+		blCount := len(blockedDomains)
+		customBLCount := len(customBlacklist)
+		customWLCount := len(customWhitelist)
+		rulesMutex.RUnlock()
+
+		cacheMutex.RLock()
+		cacheSize := len(dnsCache)
+		cacheMutex.RUnlock()
+
+		licenseMutex.RLock()
+		prem := isPremium
+		owner := licenseOwner
+		licenseMutex.RUnlock()
+
+		categoryMutex.RLock()
+		catCopy := categories
+		categoryMutex.RUnlock()
+
+		t := totalQueries.Load()
+		b := blockedQueries.Load()
+		c := cachedQueries.Load()
+
+		blockRate := 0.0
+		if t > 0 {
+			blockRate = float64(b) / float64(t) * 100.0
+		}
+
+		uptimeSec := int64(time.Since(startTime).Seconds())
+
+		data := map[string]interface{}{
+			"queries":          t,
+			"blocked":          b,
+			"cached":           c,
+			"block_rate":       fmt.Sprintf("%.1f", blockRate),
+			"domains_count":    blCount,
+			"custom_bl_count":  customBLCount,
+			"custom_wl_count":  customWLCount,
+			"cache_size":       cacheSize,
+			"premium":          prem,
+			"license_owner":    owner,
+			"is_paused":        isProtectionPaused.Load(),
+			"uptime_seconds":   uptimeSec,
+			"categories":       catCopy,
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(data)
+	})
+
+	// 3. Query Logs API
+	mux.HandleFunc("/api/logs", func(w http.ResponseWriter, r *http.Request) {
+		logMutex.RLock()
+		logsCopy := make([]QueryLog, len(queryLogs))
+		copy(logsCopy, queryLogs)
+		logMutex.RUnlock()
+
+		// Reverse so newest is first
+		for i, j := 0, len(logsCopy)-1; i < j; i, j = i+1, j-1 {
+			logsCopy[i], logsCopy[j] = logsCopy[j], logsCopy[i]
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(logsCopy)
+	})
+
+	// 4. Pause / Resume Protection
+	mux.HandleFunc("/api/pause", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		var req struct {
+			Action  string `json:"action"` // "pause", "resume"
+			Minutes int    `json:"minutes"`
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+
+		pauseMutex.Lock()
+		if req.Action == "pause" {
+			mins := req.Minutes
+			if mins <= 0 {
+				mins = 5
+			}
+			pauseUntilTime = time.Now().Add(time.Duration(mins) * time.Minute)
+			isProtectionPaused.Store(true)
+			log.Printf("⏸️ พักการป้องกันเป็นเวลา %d นาที\n", mins)
+		} else {
+			isProtectionPaused.Store(false)
+			log.Println("▶️ เริ่มต้นการป้องกันใหม่เรียบร้อยแล้ว")
+		}
+		pauseMutex.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":   true,
+			"is_paused": isProtectionPaused.Load(),
+		})
+	})
+
+	// 5. Activate License Key
+	mux.HandleFunc("/api/activate", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		var req struct {
+			Key string `json:"key"`
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+
+		valid, owner := VerifyLicenseKey(req.Key)
+		w.Header().Set("Content-Type", "application/json")
+		if !valid {
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"success": false,
+				"message": "รหัส License Key ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง",
+			})
+			return
+		}
+
+		// Save license to file
+		os.WriteFile(LICENSE_FILE, []byte(strings.TrimSpace(req.Key)), 0644)
+
+		licenseMutex.Lock()
+		isPremium = true
+		licenseOwner = owner
+		licenseKey = req.Key
+		licenseMutex.Unlock()
+
+		log.Printf("🎉 ปลดล็อก Premium สำเร็จ! ขอบคุณคุณ %s\n", owner)
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": true,
+			"owner":   owner,
+			"message": fmt.Sprintf("เปิดใช้งานเวอร์ชัน Premium สำเร็จสำหรับคุณ %s!", owner),
+		})
+	})
+
+	// 6. Custom Rules Management (Add/Remove Whitelist/Blacklist)
+	mux.HandleFunc("/api/rules", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		if r.Method == http.MethodGet {
+			rulesMutex.RLock()
+			wl := make([]string, 0, len(customWhitelist))
+			for d := range customWhitelist {
+				wl = append(wl, d)
+			}
+			bl := make([]string, 0, len(customBlacklist))
+			for d := range customBlacklist {
+				bl = append(bl, d)
+			}
+			rulesMutex.RUnlock()
+
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"whitelist": wl,
+				"blacklist": bl,
+			})
+			return
+		}
+
+		if r.Method == http.MethodPost {
+			var req struct {
+				Action string `json:"action"` // "add", "remove"
+				List   string `json:"list"`   // "whitelist", "blacklist"
+				Domain string `json:"domain"`
+			}
+			json.NewDecoder(r.Body).Decode(&req)
+
+			domain := strings.ToLower(strings.TrimSpace(req.Domain))
+			domain = strings.TrimPrefix(domain, "http://")
+			domain = strings.TrimPrefix(domain, "https://")
+			domain = strings.Split(domain, "/")[0]
+			domain = strings.TrimSuffix(domain, ".")
+
+			if domain == "" {
+				json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "message": "Domain is required"})
+				return
+			}
+
+			rulesMutex.Lock()
+			if req.List == "whitelist" {
+				if req.Action == "add" {
+					customWhitelist[domain] = true
+					delete(customBlacklist, domain)
+				} else {
+					delete(customWhitelist, domain)
+				}
+			} else {
+				if req.Action == "add" {
+					customBlacklist[domain] = true
+					delete(customWhitelist, domain)
+				} else {
+					delete(customBlacklist, domain)
+				}
+			}
+			rulesMutex.Unlock()
+
+			saveCustomRules()
+			flushDNSCache()
+
+			json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "domain": domain})
+			return
+		}
+	})
+
+	// 7. Toggle Categories (Pro)
+	mux.HandleFunc("/api/categories", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		licenseMutex.RLock()
+		prem := isPremium
+		licenseMutex.RUnlock()
+
+		if !prem {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"success": false,
+				"message": "ฟีเจอร์นี้สำหรับผู้ใช้ Premium เท่านั้น",
+			})
+			return
+		}
+
+		var req CategoryState
+		json.NewDecoder(r.Body).Decode(&req)
+
+		categoryMutex.Lock()
+		categories = req
+		categoryMutex.Unlock()
+
+		flushDNSCache()
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":    true,
+			"categories": categories,
+		})
+	})
+
+	// 8. Flush Cache API
+	mux.HandleFunc("/api/flush", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		flushDNSCache()
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{"success": true})
+	})
+
+	// 9. Graceful Shutdown from Dashboard
+	mux.HandleFunc("/api/shutdown", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": true,
+			"message": "กำลังคืนค่า DNS และปิดโปรแกรม...",
+		})
+
+		go func() {
+			time.Sleep(500 * time.Millisecond)
+			log.Println("🛑 ได้รับคำสั่งปิดระบบจาก Web Dashboard...")
+			restoreDNS()
+			os.Exit(0)
+		}()
+	})
+
+	return mux
+}
+
+// ==================== MAIN ENTRYPOINT ====================
+
+func main() {
+	// Parse CLI flags
+	restoreFlag := flag.Bool("restore", false, "คืนค่า DNS ทั้งหมดกลับสู่ปกติแล้วออกจากโปรแกรม")
+	keygenFlag := flag.String("keygen", "", "สร้าง License Key สำหรับชื่อลูกค้าที่ระบุ")
+	noBrowserFlag := flag.Bool("no-browser", false, "ไม่เปิดเบราว์เซอร์อัตโนมัติ")
+	webPort := flag.Int("port", 8899, "Web Dashboard Port")
+	dnsPort := flag.Int("dns-port", 53, "DNS Server Port")
+	flag.Parse()
+
+	// 1. Handle Keygen CLI Mode
+	if *keygenFlag != "" {
+		key := GenerateLicenseKey(*keygenFlag)
+		fmt.Println("==================================================")
+		fmt.Println("  AEGIS Shield - Pro License Key Generator")
+		fmt.Println("==================================================")
+		fmt.Printf("ลูกค้า (Customer):   %s\n", *keygenFlag)
+		fmt.Printf("รหัสคีย์ (License Key): %s\n", key)
+		fmt.Println("==================================================")
+		fmt.Println("ส่งรหัสคีย์ด้านบนให้ลูกค้าเพื่อนำไปกรอกในหน้า Dashboard")
+		fmt.Println("หรือบันทึกไว้ในไฟล์ 'license.key' ในโฟลเดอร์โปรแกรม")
+		fmt.Println("==================================================")
+		return
+	}
+
+	// 2. Handle Emergency Restore CLI Mode
+	if *restoreFlag {
+		fmt.Println("==================================================")
+		fmt.Println("  AEGIS Shield - Emergency DNS Restore")
+		fmt.Println("==================================================")
+		restoreDNS()
+		fmt.Println("คืนค่าการตั้งค่า DNS ของการ์ดแลนทั้งหมดเสร็จสมบูรณ์!")
+		return
+	}
+
+	// 3. Admin Check
+	if !isAdmin() {
+		log.Println("❌ กรุณารันโปรแกรมนี้ในฐานะ Administrator (คลิกขวา -> Run as administrator)")
+		// If running in GUI mode, prompt user
+		exec.Command("cmd", "/c", "msg * โปรดรัน AEGIS Shield ในฐานะ Administrator! (Run as administrator)").Run()
+		os.Exit(1)
+	}
+
+	// 4. Load Rules & License
+	loadBlocklist("data/hosts.txt")
+	loadCustomRules()
+	loadLicense()
+
+	// 5. Automatic DNS Backup & Redirection
+	if err := backupAndSetDNS(); err != nil {
+		log.Printf("⚠️ มีข้อผิดพลาดในการตั้งค่า DNS: %v\n", err)
+	}
+
+	// 6. Graceful Shutdown Handler (Ctrl+C, SIGTERM)
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigChan
+		log.Println("\n🛑 กำลังปิดระบบ...")
+		restoreDNS()
+		os.Exit(0)
+	}()
+
+	// 7. Start Web Dashboard HTTP Server
+	dashboardAddr := fmt.Sprintf("127.0.0.1:%d", *webPort)
+	webHandler := setupWebRoutes()
+	go func() {
+		log.Printf("📊 Dashboard เปิดอยู่ที่: http://%s\n", dashboardAddr)
+		if err := http.ListenAndServe(dashboardAddr, webHandler); err != nil {
+			log.Printf("⚠️ Web Server error: %v\n", err)
+		}
+	}()
+
+	// 8. Open Web Browser
+	if !*noBrowserFlag {
+		go func() {
+			time.Sleep(800 * time.Millisecond)
+			openBrowser(fmt.Sprintf("http://%s", dashboardAddr))
+		}()
+	}
+
+	// 9. Start Core DNS Server (UDP and TCP)
+	dnsAddr := fmt.Sprintf("127.0.0.1:%d", *dnsPort)
+	for _, proto := range []string{"udp", "tcp"} {
+		srv := &dns.Server{
+			Addr:    dnsAddr,
+			Net:     proto,
+			Handler: dns.HandlerFunc(handleDNS),
+		}
+		go func(s *dns.Server, protocol string) {
+			log.Printf("🛡️ AEGIS DNS Listener เริ่มทำงาน (%s บน %s)...\n", protocol, s.Addr)
+			if err := s.ListenAndServe(); err != nil {
+				log.Printf("⚠️ DNS Server (%s) ผิดพลาด: %v\n", protocol, err)
+			}
+		}(srv, proto)
+	}
+
+	log.Println("🛡️ AEGIS Shield เริ่มทำงานสมบูรณ์แล้ว! (กดปุ่มหยุดใน Dashboard หรือกด Ctrl+C เพื่อออก)")
+
+	// Keep alive
+	select {}
+}

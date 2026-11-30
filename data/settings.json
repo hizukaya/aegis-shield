@@ -1,0 +1,9 @@
+{
+  "current_preset": "standard",
+  "upstream_mode": "doh",
+  "selected_doh": "cloudflare",
+  "parallel_mode": true,
+  "safesearch": true,
+  "blocklist_source_url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+  "last_hosts_update": "30/11/2026 19:37"
+}
